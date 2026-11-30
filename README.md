@@ -1,5 +1,7 @@
 # Telegram
 
+OpenCode también puede compartir este canal con Claude: [instalación y límites](./opencode/README.md).
+
 Connect a Telegram bot to your Claude Code with an MCP server.
 
 The MCP server logs into Telegram as a bot and provides tools to Claude to reply, react, or edit messages. When you message the bot, the server forwards the message to your Claude Code session.
