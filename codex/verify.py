@@ -161,6 +161,9 @@ if 'MISSING_THREAD' in args[4]:
     sys.exit(1)
 if (root/'reject').exists(): sys.exit(1)
 with (root/'queue.jsonl').open('a') as log: log.write(json.dumps(args)+'\\n')
+if 'CODEX_LEADER_LOCAL' in args[4]:
+    (root/'admission-pending').touch()
+    while not (root/'release-admission').exists(): time.sleep(.02)
 
 ''')
     fake.chmod(0o700)
@@ -226,7 +229,13 @@ with (root/'queue.jsonl').open('a') as log: log.write(json.dumps(args)+'\\n')
         wait_for(lambda:any('CODEX_TO_CLAUDE' in json.dumps(m) for m in follower.messages), 'Codex leader to Claude')
         assert not follower.tool('reply',chat_id='-100',message_thread_id='11',text='CLAUDE_REPLY').get('isError')
         incoming(22,'CODEX_LEADER_LOCAL')
-        wait_for(lambda:len(queued())==4, 'Codex leader local admission')
+        wait_for(lambda:len(queued())==4, 'Codex leader local queue call')
+        wait_for(lambda:(ROOT/'admission-pending').exists(), 'queue paused before exit')
+        # Recording argv is not admission: queue must exit, persist its receipt,
+        # and let the router acknowledge this exact spool file before restart.
+        pending_admission = next(path for path in (STATE/'spool'/'B').glob('*.json') if json.loads(path.read_text()).get('params',{}).get('content') == 'CODEX_LEADER_LOCAL')
+        (ROOT/'release-admission').touch()
+        wait_for(lambda:not pending_admission.exists(), 'queue admission fully acknowledged before restart')
         record('codex-to-claude-pass')
         codex.stop()
         restarted = MCP('B','codex')
