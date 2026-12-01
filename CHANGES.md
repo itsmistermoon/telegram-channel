@@ -39,3 +39,18 @@ Upstream request: https://github.com/anthropics/claude-plugins-official/issues/8
 - Las descargas usan el API root configurado y los errores redactan el token.
 - La integración elimina todas las variables `TELEGRAM_*` heredadas, fija estado
   y temas dentro del scratch y aborta si alguna ruta escapa de él.
+
+## Canal compartido con Codex
+
+- `codex/server.ts` expone las herramientas compartidas y `telegram_bind` para
+  vincular explícitamente el UUID de una sesión interactiva por repo.
+- Los mensajes se admiten con `codex queue` al terminar con código 0. Sin vínculo
+  o ante fallos quedan en spool; las sesiones ocupadas los reciben al terminar
+  su turno. Comparte líder y relevo con Claude y OpenCode, sin cambiar sus rutas.
+- IDs estables y recibos persistentes evitan reencolar mensajes confirmados.
+  El CLI no ofrece clave de idempotencia: una caída entre encolar y guardar el
+  recibo puede duplicar un turno. No hay garantía de ejecución exactamente una vez.
+- Integraciones con Bot API falso: ejecutable de cola simulado y Codex TUI real
+  con proveedor local, entrega ociosa/ocupada y relevo en ambos sentidos.
+- Requiere daemon local y vínculo tras reiniciar. Sin relay de permisos de Codex
+  ni integración con `fleet cm`. Ver `codex/README.md`.

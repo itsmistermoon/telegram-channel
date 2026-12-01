@@ -4,7 +4,8 @@ A Telegram channel for coding agents. One bot serves many agent sessions at once
 
 - **Claude Code**: an MCP server with a channel (`--dangerously-load-development-channels`).
 - **OpenCode**: a V2 server plugin, see [opencode/README.md](./opencode/README.md).
-- Both share the same state directory, bot and topics, and can run side by side: one repo, one session.
+- **Codex CLI**: an MCP server with explicit binding and queued turns, see [codex/README.md](./codex/README.md).
+- All three share the same state directory, bot and topics, and can run side by side: one repo, one session.
 
 How it routes:
 
@@ -113,6 +114,8 @@ Photos are downloaded on arrival. Other attachments can be downloaded using the 
 bun install && bun install --cwd opencode
 bun test
 python3 opencode/verify.py   # Claude ↔ OpenCode integration against a fake Bot API
+python3 codex/verify.py      # Claude ↔ Codex with a recording queue executable
+python3 codex/verify-real.py # Real Codex TUI, queue and MCP with local fake services
 ```
 
 The tests never touch a real bot. `verify.py` refuses to run with state outside its scratch directory.
