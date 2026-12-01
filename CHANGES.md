@@ -54,3 +54,11 @@ Upstream request: https://github.com/anthropics/claude-plugins-official/issues/8
   con proveedor local, entrega ociosa/ocupada y relevo en ambos sentidos.
 - Requiere daemon local y vínculo tras reiniciar. Sin relay de permisos de Codex
   ni integración con `fleet cm`. Ver `codex/README.md`.
+
+- Los fallos de Codex por hilo inexistente o ejecutable ausente pasan a `dead/`
+  de inmediato. Los transitorios reintentan con backoff de 1, 2, 4 y 8 s; el
+  quinto fallo consecutivo del mensaje en el proceso también pasa a `dead/`.
+  El backoff deja avanzar otros mensajes y la falta de vínculo conserva el spool.
+- El vínculo de Codex es inmutable hasta reiniciar; repetir el UUID es válido.
+  Se preparan los directorios antes de encolar, se protege la raíz de recibos
+  con `0700` y los errores MCP conservan su causa con redacción del token.

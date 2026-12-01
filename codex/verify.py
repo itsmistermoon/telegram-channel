@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """MCP adapters + fake Bot API + isolated recording Codex CLI. Never real Telegram."""
-import json, os, subprocess, tempfile, threading, time, sys
+import json, os, subprocess, tempfile, threading, time, sys, shutil
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.dont_write_bytecode = True
@@ -62,7 +62,7 @@ class Telegram(BaseHTTPRequestHandler):
         try: body = json.loads(raw) if raw else {}
         except ValueError: body = {'multipart': raw.decode(errors='replace')}
         method = self.path.rsplit('/', 1)[-1]
-        if method == 'getFile' and body.get('file_id') == 'error-secret':
+        if (method == 'getFile' and body.get('file_id') == 'error-secret') or (method == 'sendMessage' and body.get('text') == 'FAIL_SECRET_REPLY'):
             payload = json.dumps({'ok':False,'error_code':400,'description':'fixture token=123:fake'}).encode()
             self.send_response(200)
             self.send_header('Content-Type','application/json')
@@ -78,7 +78,9 @@ class Telegram(BaseHTTPRequestHandler):
             POLLS.append(self.path.split('/')[1])
             time.sleep(.15)
             offset = body.get('offset', 0)
-            result = [x for x in UPDATES if x['update_id'] >= offset]
+            # Telegram forgets updates acknowledged by an offset, including across pollers.
+            UPDATES[:] = [x for x in UPDATES if x['update_id'] >= offset]
+            result = list(UPDATES)
         elif method in ('sendMessage','sendDocument','sendPhoto'):
             SENDS.append({'method':method, **body})
             result = {'message_id':len(SENDS),'date':1,'chat':{'id':-100,'type':'supergroup'},'text':body.get('text','')}
@@ -97,18 +99,18 @@ def incoming(thread, text, user=7):
     UPDATES.append({'update_id':UPDATE_ID,'message':{'message_id':UPDATE_ID,'date':int(time.time()),'from':{'id':user,'is_bot':False,'first_name':'Fixture'},'chat':{'id':-100,'type':'supergroup'},'is_topic_message':True,'message_thread_id':thread,'text':text}})
 
 class MCP:
-    def __init__(self, key, adapter):
+    def __init__(self, key, adapter, queue_path=None):
         repo = ROOT / key
         if not repo.exists(): init_repo(repo)
         env = isolated_env(ROOT, STATE)
         env.update(CLAUDE_PROJECT_DIR=str(repo), TELEGRAM_API_ROOT=f'http://127.0.0.1:{telegram.server_port}/{adapter}')
         # Fully isolated Codex config; fake executable rejects any credential leak.
         env['CODEX_HOME'] = str(ROOT / 'codex-home')
-        env['PATH'] = str(ROOT / 'bin') + os.pathsep + env['PATH']
+        env['PATH'] = str(queue_path) if queue_path is not None else str(ROOT / 'bin') + os.pathsep + env['PATH']
         self.messages, self.logs = [], []
         self.serial = 0
         entry = HERE/'server.ts' if adapter == 'codex' else HERE.parent/'server.ts'
-        self.p = subprocess.Popen(['bun', str(entry)], cwd=repo, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.p = subprocess.Popen([shutil.which('bun'), str(entry)], cwd=repo, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         PROCESSES.append(self.p)
         def reader():
             for line in self.p.stdout: self.messages.append(json.loads(line))
@@ -135,6 +137,9 @@ def queued():
     path = ROOT / 'queue.jsonl'
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
+def quarantined(content):
+    return any(json.loads(path.read_text()).get('params',{}).get('content') == content for path in (STATE/'dead'/'B').glob('*.json'))
+
 def main():
     global telegram
     telegram = ThreadingHTTPServer(('127.0.0.1',0), Telegram)
@@ -142,12 +147,18 @@ def main():
     (ROOT/'bin').mkdir()
     fake = ROOT/'bin'/'codex'
     fake.write_text('''#!/usr/bin/env python3
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
 assert not any(k.startswith('TELEGRAM_') for k in os.environ)
 root = Path(__file__).resolve().parent.parent
 args = sys.argv[1:]
 assert args[:2] == ['queue','--thread'] and args[3] == '--message'
+if 'EXHAUST_RETRY' in args[4]:
+    with (root/'failed-attempts.jsonl').open('a') as log: log.write(json.dumps(time.monotonic())+'\\n')
+    sys.exit(1)
+if 'MISSING_THREAD' in args[4]:
+    sys.stderr.write('Error: no rollout found for thread id ' + args[2])
+    sys.exit(1)
 if (root/'reject').exists(): sys.exit(1)
 with (root/'queue.jsonl').open('a') as log: log.write(json.dumps(args)+'\\n')
 
@@ -157,22 +168,34 @@ with (root/'queue.jsonl').open('a') as log: log.write(json.dumps(args)+'\\n')
     try:
         claude = MCP('A', 'claude')
         wait_for(lambda:'claude' in POLLS, 'Claude leader')
+        receipts = STATE/'codex-admitted'
+        receipts.mkdir(mode=0o755)
+        receipts.chmod(0o755)
         codex = MCP('B', 'codex')
+        assert receipts.stat().st_mode & 0o777 == 0o700, 'Receipt root must be private even if already present'
         assert '[Telegram' in codex.initialize['instructions']
         names = {x['name'] for x in codex.request('tools/list', {})['tools']}
         assert {'telegram_bind','reply','react','edit_message','download_attachment'} <= names
-        assert codex.tool('reply',chat_id='-100',text='UNBOUND')['isError']
-        assert codex.tool('telegram_bind',thread_id='latest')['isError']
+        unbound = codex.tool('reply',chat_id='-100',text='UNBOUND')
+        assert unbound['isError'] and 'Call telegram_bind first' in json.dumps(unbound), unbound
+        invalid = codex.tool('telegram_bind',thread_id='latest')
+        assert invalid['isError'] and 'UUID' in json.dumps(invalid), invalid
         incoming(22,'CLAUDE_TO_CODEX')
         wait_for(lambda:list((STATE/'spool'/'B').glob('*.json')), 'unbound retention')
         time.sleep(1.2)
         assert not queued()
         assert not codex.tool('telegram_bind',thread_id='00000000-0000-4000-8000-000000000001').get('isError')
+        assert not codex.tool('telegram_bind',thread_id='00000000-0000-4000-8000-000000000001').get('isError')
+        changed = codex.tool('telegram_bind',thread_id='00000000-0000-4000-8000-000000000002')
+        assert changed['isError'] and 'restart' in json.dumps(changed), changed
         wait_for(lambda:len(queued())==1, 'Codex admission')
+        assert queued()[0][2] == '00000000-0000-4000-8000-000000000001'
         assert 'CLAUDE_TO_CODEX' in queued()[0][4]
         assert set(POLLS) == {'claude'}, POLLS
         assert not codex.tool('reply',chat_id='-100',message_thread_id='22',text='CODEX_REPLY').get('isError')
         assert any(s.get('text')=='CODEX_REPLY' and str(s.get('message_thread_id'))=='22' for s in SENDS)
+        failed = codex.tool('reply',chat_id='-100',message_thread_id='22',text='FAIL_SECRET_REPLY')
+        assert failed.get('isError') and 'fixture token=' in json.dumps(failed) and '123:fake' not in json.dumps(failed), failed
         record('claude-to-codex-pass')
         replay = STATE/'spool'/'B'/'replay.json'
         replay.write_text(json.dumps({'method':'notifications/claude/channel','params':{'content':'CLAUDE_TO_CODEX','meta':{'chat_id':'-100','message_id':'1','message_thread_id':'22'}}}))
@@ -191,6 +214,11 @@ with (root/'queue.jsonl').open('a') as log: log.write(json.dumps(args)+'\\n')
         (ROOT/'reject').unlink()
         wait_for(lambda:len(queued())==2, 'retry queue')
         record('retention-retry-replay-allowlist-duplicate-pass')
+        incoming(22,'MISSING_THREAD')
+        wait_for(lambda:list((STATE/'dead'/'B').glob('*.json')), 'missing thread quarantined immediately', timeout=4)
+        incoming(22,'AFTER_MISSING')
+        wait_for(lambda:len(queued())==3, 'message after missing thread')
+        record('missing-thread-quarantine-pass')
         claude.stop()
         wait_for(lambda:'codex' in POLLS, 'Codex takes leadership', timeout=12)
         follower = MCP('A','claude')
@@ -198,15 +226,31 @@ with (root/'queue.jsonl').open('a') as log: log.write(json.dumps(args)+'\\n')
         wait_for(lambda:any('CODEX_TO_CLAUDE' in json.dumps(m) for m in follower.messages), 'Codex leader to Claude')
         assert not follower.tool('reply',chat_id='-100',message_thread_id='11',text='CLAUDE_REPLY').get('isError')
         incoming(22,'CODEX_LEADER_LOCAL')
-        wait_for(lambda:len(queued())==3, 'Codex leader local admission')
+        wait_for(lambda:len(queued())==4, 'Codex leader local admission')
         record('codex-to-claude-pass')
         codex.stop()
         restarted = MCP('B','codex')
         restarted.tool('telegram_bind',thread_id='00000000-0000-4000-8000-000000000003')
         replay.write_text(json.dumps({'method':'notifications/claude/channel','params':{'content':'CLAUDE_TO_CODEX','meta':{'chat_id':'-100','message_id':'1','message_thread_id':'22'}}}))
         wait_for(lambda:not replay.exists(), 'persistent replay receipt')
-        assert len(queued()) == 3
-        record('PASS', checks=['Claude leader to Codex follower','Codex takeover to Claude follower','one poller','MCP tools and topic reply','unbound retention','queue retry','stable persistent receipt','sender allowlist','duplicate repo rejected'])
+        assert len(queued()) == 4
+        incoming(22,'EXHAUST_RETRY')
+        wait_for(lambda:(ROOT/'failed-attempts.jsonl').exists(), 'first transient failure')
+        incoming(22,'AFTER_TRANSIENT')
+        wait_for(lambda:len(queued())==5, 'healthy message during backoff', timeout=4)
+        wait_for(lambda:quarantined('EXHAUST_RETRY'), 'five failures quarantined', timeout=25)
+        attempts = [json.loads(line) for line in (ROOT/'failed-attempts.jsonl').read_text().splitlines()]
+        assert len(attempts)==5, attempts
+        assert all(later-earlier >= delay-.1 for earlier,later,delay in zip(attempts,attempts[1:],[1,2,4,8])), attempts
+        record('backoff-and-exhaustion-pass')
+        restarted.stop()
+        absent = MCP('B','codex', ROOT/'empty-bin')
+        absent.tool('telegram_bind',thread_id='00000000-0000-4000-8000-000000000004')
+        incoming(22,'MISSING_EXECUTABLE')
+        wait_for(lambda:quarantined('MISSING_EXECUTABLE'), 'missing codex executable quarantined', timeout=4)
+        assert any('executable was not found' in line for line in absent.logs)
+        record('missing-executable-quarantine-pass')
+        record('PASS', checks=['Claude leader to Codex follower','Codex takeover to Claude follower','one poller','MCP tools and topic reply','unbound retention','queue retry','stable persistent receipt','sender allowlist','duplicate repo rejected','immutable binding','missing thread and executable quarantine','five failures with exponential backoff','healthy message during backoff','tool error causes'])
     finally:
         for process in PROCESSES:
             if process.poll() is None: process.terminate()
@@ -215,7 +259,7 @@ with (root/'queue.jsonl').open('a') as log: log.write(json.dumps(args)+'\\n')
             except subprocess.TimeoutExpired: process.kill(); process.wait()
         telegram.shutdown()
         ROOT.joinpath('evidence.json').write_text(json.dumps(TRACE,indent=2))
-        for name in ['claude','codex','duplicate','follower','restarted']:
+        for name in ['claude','codex','duplicate','follower','restarted','absent']:
             inst = locals().get(name)
             if inst: ROOT.joinpath(name+'.log').write_text(''.join(inst.logs))
         assert not list((STATE/'claims').glob('*/*')), 'Claims must be removed'

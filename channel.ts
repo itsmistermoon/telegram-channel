@@ -1209,5 +1209,5 @@ export async function startChannel(options: {
     }
   })()
 
-  return { close: shutdown, key: KEY, duplicate }
+  return { close: shutdown, key: KEY, duplicate, safeError }
 }
