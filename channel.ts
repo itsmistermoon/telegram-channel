@@ -70,11 +70,11 @@ export async function startChannel(options: {
   // one instance (the leader, holder of PID_FILE) polls and routes each inbound
   // message by forum topic: topic name == repo key. A session whose repo key
   // matches gets it; General, unknown topics and topics with no live session go
-  // to the home key. Other instances (followers) only read their spool and send.
+  // to the configured home key, or the current leader when unset. Followers
+  // only read their spool and send.
   mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 })
-  const HOME_KEY = env.TELEGRAM_HOME_KEY ?? 'moonbase'
   const CLAIMS_DIR = join(STATE_DIR, 'claims')
-  const TOPICS_FILE = env.TELEGRAM_TOPICS_FILE ?? join(STATE_DIR, 'topics.tsv') // "name<TAB>thread_id", shared with bin/notify
+  const TOPICS_FILE = env.TELEGRAM_TOPICS_FILE ?? join(STATE_DIR, 'topics.tsv') // "name<TAB>thread_id", shared with a notifier script
 
   function repoKey(): string {
     const cwd = options.directory ?? env.CLAUDE_PROJECT_DIR ?? process.cwd()
@@ -87,6 +87,7 @@ export async function startChannel(options: {
     }
   }
   const KEY = repoKey()
+  const HOME_KEY = env.TELEGRAM_HOME_KEY ?? KEY
 
   const identity = `${process.pid} ${KEY} ${randomBytes(8).toString('hex')}`
   const leaderLease = createLease(PID_FILE, identity)
@@ -763,6 +764,7 @@ export async function startChannel(options: {
   async function drainSpools(): Promise<void> {
     if (duplicate) return
     await router.deliver(KEY, KEY === HOME_KEY ? liveKeys() : new Set(), notify, {
+      drainAbandoned: KEY === HOME_KEY && (env.TELEGRAM_HOME_KEY !== undefined || pollingLeader),
       onDead: (id, error) => { process.stderr.write(`telegram channel: quarantined ${id}: ${safeError(error)}\n`) },
     })
   }

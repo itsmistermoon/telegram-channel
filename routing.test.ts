@@ -116,3 +116,16 @@ test('una admisión imposible va a dead una sola vez y deja pasar lo siguiente',
     expect(JSON.parse(readFileSync(join(dir, 'dead', 'repo', files[0]), 'utf8'))).toEqual({text: 'attachment'})
   } finally { rmSync(dir, {recursive: true, force: true}) }
 })
+
+test('a follower drains its own spool without taking abandoned messages', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'telegram-routing-'))
+  try {
+    const router = createRouter(dir, 'follower')
+    router.spool('absent', {text: 'waiting'})
+    router.spool('follower', {text: 'own'})
+    const messages: unknown[] = []
+    await router.deliver('follower', new Set(['leader', 'follower']), async payload => { messages.push(payload) }, {drainAbandoned: false})
+    expect(messages).toEqual([{text: 'own'}])
+    expect(await drain(router, 'follower', new Set(['leader', 'follower']))).toEqual([{text: 'waiting'}])
+  } finally { rmSync(dir, {recursive: true, force: true}) }
+})

@@ -79,4 +79,4 @@ confianza, pues controla a qué servidor se envía la credencial.
 - Permisos de OpenCode mediante botones de Telegram.
 - Adjuntos entrantes para OpenCode: quedan en `dead/` para revisión manual,
   sin bloquear los mensajes siguientes. Claude conserva su soporte.
-- Integración con `fleet cm`.
+- Integración con un launcher.

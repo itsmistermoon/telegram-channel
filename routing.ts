@@ -16,10 +16,10 @@ export function createRouter<T>(stateDir: string, home: string) {
   function route(topic: string | undefined, payload: T, live: Set<string>): void {
     spool(topic && live.has(topic) ? topic : home, payload)
   }
-  function pending(key: string, live: Set<string>): {path: string; payload: T}[] {
+  function pending(key: string, live: Set<string>, drainAbandoned: boolean): {path: string; payload: T}[] {
     const out: {path: string; payload: T}[] = []
     const keys = [key]
-    if (key === home) {
+    if (drainAbandoned) {
       try { for (const k of readdirSync(root)) if (k !== key && !live.has(k)) keys.push(k) } catch {}
     }
     for (const k of keys) {
@@ -37,12 +37,12 @@ export function createRouter<T>(stateDir: string, home: string) {
   // Late success still acknowledges the original file after actual admission.
   let delivering = false
   const inFlight = new Set<string>()
-  async function deliver(key: string, live: Set<string>, accept: (payload: T, id: string) => Promise<void>, options: {timeoutMs?: number; onDead?: (id: string, error: Error) => void} = {}): Promise<void> {
+  async function deliver(key: string, live: Set<string>, accept: (payload: T, id: string) => Promise<void>, options: {drainAbandoned?: boolean; timeoutMs?: number; onDead?: (id: string, error: Error) => void} = {}): Promise<void> {
     if (delivering) return
     delivering = true
     let firstError: unknown
     try {
-      for (const {path, payload} of pending(key, live)) {
+      for (const {path, payload} of pending(key, live, options.drainAbandoned ?? key === home)) {
         if (inFlight.has(path)) continue
         inFlight.add(path)
         const admission = Promise.resolve().then(() => accept(payload, path.split('/').pop()!))
