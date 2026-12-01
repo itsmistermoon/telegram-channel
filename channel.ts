@@ -52,7 +52,7 @@ export async function startChannel(options: {
   } catch {}
 
   const TOKEN = options.token ?? env.TELEGRAM_BOT_TOKEN
-  const safeError = (error: unknown) => String(error).split(TOKEN ?? '').join('[redactado]')
+  const safeError = (error: unknown) => String(error).split(TOKEN ?? '').join('[redacted]')
   const STATIC = env.TELEGRAM_ACCESS_MODE === 'static'
 
   if (!TOKEN) {
@@ -103,7 +103,7 @@ export async function startChannel(options: {
   if (duplicate) process.stderr.write(`telegram channel: ${duplicateWarning}\n`)
   else writeFileSync(CLAIM_FILE, identity, { mode: 0o600 })
 
-  function record(direction: 'entra' | 'sale', topic: string | undefined, text: string): void {
+  function record(direction: 'in' | 'out', topic: string | undefined, text: string): void {
     try { logMessage(STATE_DIR, direction, topic ?? 'General', text, new Date(), [TOKEN!]) }
     catch (err) { process.stderr.write(`telegram channel: message log failed: ${safeError(err)}\n`) }
   }
@@ -168,8 +168,8 @@ export async function startChannel(options: {
       const key = `${chat}:${id}`
       const topic = topicName(thread != null ? String(thread) : undefined) ?? messageTopics.get(key)
       if (topic && id != null) messageTopics.set(key, topic)
-      const content = typeof data.text === 'string' ? data.text : typeof data.caption === 'string' ? data.caption : '(archivo)'
-      record('sale', topic, method === 'editMessageText' ? `(edición) ${content}` : content)
+      const content = typeof data.text === 'string' ? data.text : typeof data.caption === 'string' ? data.caption : '(file)'
+      record('out', topic, method === 'editMessageText' ? `(edit) ${content}` : content)
     }
     return result
   })
@@ -382,7 +382,7 @@ export async function startChannel(options: {
     if (pruned) saveAccess(access)
     if (access.dmPolicy === 'disabled') return null
     if (access.dmPolicy === 'allowlist' && !access.allowFrom.includes(senderId)) return null
-    record('entra', undefined, ctx.message?.text ?? '(comando)')
+    record('in', undefined, ctx.message?.text ?? '(command)')
     return { access, senderId }
   }
 
@@ -898,7 +898,7 @@ export async function startChannel(options: {
       return
     }
     const [, behavior, request_id] = m
-    record('entra', undefined, `(permiso) ${behavior} ${request_id}`)
+    record('in', undefined, `(permission) ${behavior} ${request_id}`)
 
     if (behavior === 'more') {
       const details = pendingPermissions.get(request_id)
@@ -1067,7 +1067,7 @@ export async function startChannel(options: {
     const threadId = ctx.message?.is_topic_message && ctx.message?.message_thread_id != null
       ? String(ctx.message.message_thread_id) : undefined
     const topic = ctx.message?.reply_to_message?.forum_topic_created?.name ?? topicName(threadId)
-    record('entra', topic, text)
+    record('in', topic, text)
 
     if (result.action === 'pair') {
       const lead = result.isResend ? 'Still pending' : 'Pairing required'

@@ -65,7 +65,7 @@ test('failed admission retains a message and successful admission acknowledges i
   } finally { rmSync(dir, {recursive: true, force: true}) }
 })
 
-test('una admisión que no responde vence sin bloquear el siguiente mensaje', async () => {
+test('an unresponsive admission times out without blocking the next message', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'telegram-timeout-'))
   try {
     const router = createRouter<{text: string}>(dir, 'home')
@@ -91,7 +91,7 @@ test('una admisión que no responde vence sin bloquear el siguiente mensaje', as
   } finally { rmSync(dir, {recursive: true, force: true}) }
 })
 
-test('una admisión imposible va a dead una sola vez y deja pasar lo siguiente', async () => {
+test('an impossible admission moves to dead once and lets subsequent messages proceed', async () => {
   const { PermanentDeliveryError } = await import('./routing')
   const { readdirSync, readFileSync } = await import('fs')
   const dir = mkdtempSync(join(tmpdir(), 'telegram-dead-'))

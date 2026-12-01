@@ -4,7 +4,7 @@ import { join } from 'path'
 import { tmpdir } from 'os'
 import { createLease, isLiveRecord } from './lease'
 
-test('un PID vivo sin latido no conserva el liderazgo ni su claim', () => {
+test('a live PID without a heartbeat retains neither leadership nor its claim', () => {
   const dir = mkdtempSync(join(tmpdir(), 'telegram-lease-'))
   try {
     for (const name of ['bot.pid', 'claim']) {

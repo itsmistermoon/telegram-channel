@@ -54,7 +54,7 @@ async function fixture(home?: string) {
   }
 }
 
-test('sin home configurado un DM sin temas llega a la única sesión', async () => {
+test('without a configured home a DM without topics reaches the only session', async () => {
   const f = await fixture()
   try {
     const messages = await f.session('project')
@@ -64,7 +64,7 @@ test('sin home configurado un DM sin temas llega a la única sesión', async () 
   } finally { await f.close() }
 })
 
-test('sin home configurado el líder recibe un tema sin dueño y drena spools abandonados', async () => {
+test('without a configured home the leader receives an unowned topic and drains abandoned spools', async () => {
   const f = await fixture()
   try {
     const leader = await f.session('leader')
@@ -77,7 +77,7 @@ test('sin home configurado el líder recibe un tema sin dueño y drena spools ab
   } finally { await f.close() }
 })
 
-test('con home configurado el líder deja los mensajes sin dueño para esa sesión', async () => {
+test('with a configured home the leader leaves unowned messages for that session', async () => {
   const f = await fixture('home')
   try {
     const leader = await f.session('leader')

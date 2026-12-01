@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
-test('una segunda sesión informa la clave duplicada y no reclama el canal', async () => {
+test('a second session reports the duplicate key and does not claim the channel', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'telegram-session-'))
   const api = Bun.serve({ port: 0, async fetch(req) {
     const method = new URL(req.url).pathname.split('/').pop()
@@ -41,7 +41,7 @@ test('una segunda sesión informa la clave duplicada y no reclama el canal', asy
   }
 })
 
-test('sesiones simultáneas del mismo repo dejan un solo receptor', async () => {
+test('concurrent sessions in the same repo leave a single receiver', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'telegram-race-'))
   const api = Bun.serve({port: 0, async fetch(req) {
     const method = new URL(req.url).pathname.split('/').pop()

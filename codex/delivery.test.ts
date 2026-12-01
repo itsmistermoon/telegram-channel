@@ -7,7 +7,7 @@ import {createDelivery} from './delivery'
 const thread = '00000000-0000-4000-8000-000000000001'
 const message = {method:'notifications/claude/channel', params:{content:'Hola',meta:{chat_id:'-100',message_id:'5',message_thread_id:'22'}}}
 
-test('retiene el mensaje hasta vincular una sesión', async () => {
+test('retains the message until a session is bound', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'codex-unbound-'))
   const calls: string[][] = []
   const delivery = createDelivery(dir, async args => { calls.push(args); return 0 })
@@ -23,7 +23,7 @@ test('retiene el mensaje hasta vincular una sesión', async () => {
   } finally { rmSync(dir, {recursive:true, force:true}) }
 })
 
-test('el recibo evita reencolar el mismo mensaje tras reiniciar con otro UUID', async () => {
+test('the receipt prevents requeuing the same message after restarting with another UUID', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'codex-receipt-'))
   let attempts = 0
   const run = async () => { attempts++; return 0 }
@@ -38,7 +38,7 @@ test('el recibo evita reencolar el mismo mensaje tras reiniciar con otro UUID', 
   } finally { rmSync(dir, {recursive:true, force:true}) }
 })
 
-test('una admisión fallida permite reintentar el mensaje', async () => {
+test('a failed admission allows retrying the message', async () => {
   const {setSystemTime} = await import('bun:test')
   const dir = mkdtempSync(join(tmpdir(), 'codex-retry-'))
   let attempts = 0
@@ -52,12 +52,12 @@ test('una admisión fallida permite reintentar el mensaje', async () => {
   } finally { setSystemTime(); rmSync(dir,{recursive:true,force:true}) }
 })
 
-test('el vínculo rechaza nombres ambiguos que no sean un UUID', () => {
+test('binding rejects ambiguous names that are not a UUID', () => {
   const delivery = createDelivery('/unused', async () => 0)
   expect(() => delivery.bind('latest')).toThrow('UUID')
 })
 
-test('un quinto fallo consecutivo pone fin a los reintentos del mensaje', async () => {
+test('a fifth consecutive failure ends message retries', async () => {
   const {PermanentDeliveryError} = await import('../routing')
   const {setSystemTime} = await import('bun:test')
   const dir = mkdtempSync(join(tmpdir(), 'codex-exhausted-'))
@@ -73,7 +73,7 @@ test('un quinto fallo consecutivo pone fin a los reintentos del mensaje', async 
   } finally { setSystemTime(); rmSync(dir,{recursive:true,force:true}) }
 })
 
-test('el backoff no ejecuta queue antes de tiempo ni impide admitir otro mensaje', async () => {
+test('backoff neither runs queue early nor prevents admitting another message', async () => {
   const {setSystemTime} = await import('bun:test')
   const dir = mkdtempSync(join(tmpdir(), 'codex-backoff-'))
   const calls: string[] = []
@@ -96,7 +96,7 @@ test('el backoff no ejecuta queue antes de tiempo ni impide admitir otro mensaje
   } finally { setSystemTime(); rmSync(dir,{recursive:true,force:true}) }
 })
 
-test('el vínculo admite repetir el mismo UUID y exige reiniciar para cambiarlo', async () => {
+test('binding allows repeating the same UUID and requires a restart to change it', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'codex-binding-'))
   const calls: string[][] = []
   const delivery = createDelivery(dir, async args => { calls.push(args); return 0 })
@@ -109,7 +109,7 @@ test('el vínculo admite repetir el mismo UUID y exige reiniciar para cambiarlo'
   } finally { rmSync(dir,{recursive:true,force:true}) }
 })
 
-test('no encola si el directorio de recibos no se puede crear', async () => {
+test('does not queue if the receipt directory cannot be created', async () => {
   const {writeFileSync} = await import('node:fs')
   const dir = mkdtempSync(join(tmpdir(), 'codex-unwritable-'))
   const blocker = join(dir,'not-a-directory')
@@ -123,7 +123,7 @@ test('no encola si el directorio de recibos no se puede crear', async () => {
   } finally { rmSync(dir,{recursive:true,force:true}) }
 })
 
-test('la raíz de recibos ya es privada cuando queue admite el mensaje', async () => {
+test('the receipt root is already private when queue admits the message', async () => {
   const {statSync} = await import('node:fs')
   const dir = mkdtempSync(join(tmpdir(), 'codex-private-'))
   const root = join(dir,'codex-admitted')

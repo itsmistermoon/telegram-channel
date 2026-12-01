@@ -9,56 +9,57 @@ Upstream request: https://github.com/anthropics/claude-plugins-official/issues/8
 - **Duplicate sessions.** Only the first session for a repo key claims and receives that key; later sessions get a warning in stderr and MCP instructions.
 - **Local history.** Accepted messages, sends and edits are recorded in daily local-time logs, with credential redaction. Claims identify the session with an active channel to Claude hooks.
 
-## Canal compartido con OpenCode
+## Shared channel with OpenCode
 
-- `channel.ts` reúne el transporte y protocolo compartidos; `server.ts` conserva
-  la entrada MCP de Claude y `opencode/index.ts` adapta la entrega a `steer`.
-- `/telegram-bind` vincula explícitamente una sesión raíz por repo. `reply` usa
-  el mismo Bot API, autorización, temas y archivos de Claude.
-- El spool confirma después de la admisión y serializa lecturas simultáneas.
-  OpenCode usa IDs estables para no repetir turnos al reintentar.
-- La elección inicial del líder usa creación exclusiva y distingue ubicaciones
-  dentro del mismo proceso. La detección de procesos usa `kill(pid, 0)`, sin `ps`.
-- `TELEGRAM_API_ROOT` y `options.apiRoot` habilitan pruebas con Bot API falso.
-- Pendientes: permisos de OpenCode por botones, adjuntos entrantes e integración
-  con un launcher. Ver `opencode/README.md` para límites y prueba reproducible.
+- `channel.ts` contains the shared transport and protocol; `server.ts` keeps
+  Claude's MCP entry point and `opencode/index.ts` adapts delivery to `steer`.
+- `/telegram-bind` explicitly binds one root session per repo. `reply` uses
+  Claude's same Bot API, authorization, topics, and files.
+- The spool acknowledges after admission and serializes concurrent reads.
+  OpenCode uses stable IDs to avoid repeating turns on retries.
+- Initial leader election uses exclusive creation and distinguishes locations
+  within the same process. Process detection uses `kill(pid, 0)`, without `ps`.
+- `TELEGRAM_API_ROOT` and `options.apiRoot` enable tests with a fake Bot API.
+- Pending: OpenCode permission buttons, incoming attachments, and launcher
+  integration. See `opencode/README.md` for limits and a reproducible test.
 
-## Correcciones de admisión y estado compartido
+## Admission and shared state fixes
 
-- Latido cada 5 s en líder, dueño y claim; los registros con más de 30 s sin
-  latido dejan de estar vivos aunque el PID exista. Reiniciar todas las sesiones
-  del bot al actualizar: los procesos anteriores no renuevan estos registros.
-- Admisión con timeout de 30 s: un fallo no bloquea los archivos siguientes, ni
-  provoca llamadas paralelas para el mismo archivo pendiente. Los adjuntos no
-  admisibles de OpenCode pasan a `dead/<repo>/` con un solo aviso. Los textos sin
-  vínculo se conservan; los errores repetidos se informan como máximo cada 30 s.
-- Claude cambia de **a lo más una vez** a **al menos una vez** para mensajes del
-  spool: una caída entre notificación y borrado puede reentregar el mensaje.
-  OpenCode deduplica admisiones mediante IDs estables; Claude no deduplica la
-  ejecución del turno. No se promete ejecución exactamente una vez en Claude.
-- Las descargas usan el API root configurado y los errores redactan el token.
-- La integración elimina todas las variables `TELEGRAM_*` heredadas, fija estado
-  y temas dentro del scratch y aborta si alguna ruta escapa de él.
+- Leader, owner, and claim heartbeats run every 5 s; records without a heartbeat
+  for over 30 s stop counting as alive even if the PID exists. Restart all bot
+  sessions when updating: older processes do not renew these records.
+- Admission times out after 30 s: a failure neither blocks subsequent files nor
+  triggers parallel calls for the same pending file. Unsupported OpenCode
+  attachments move to `dead/<repo>/` with a single notice. Unbound text messages
+  are retained; repeated errors are reported at most every 30 s.
+- Claude changes from **at most once** to **at least once** for spool messages:
+  a crash between notification and deletion can redeliver the message.
+  OpenCode deduplicates admissions using stable IDs; Claude does not deduplicate
+  turn execution. Exactly-once execution is not promised for Claude.
+- Downloads use the configured API root and errors redact the token.
+- The integration removes all inherited `TELEGRAM_*` variables, keeps state and
+  topics inside the scratch directory, and aborts if any path escapes it.
 
-## Canal compartido con Codex
+## Shared channel with Codex
 
-- `codex/server.ts` expone las herramientas compartidas y `telegram_bind` para
-  vincular explícitamente el UUID de una sesión interactiva por repo.
-- Los mensajes se admiten con `codex queue` al terminar con código 0. Sin vínculo
-  o ante fallos quedan en spool; las sesiones ocupadas los reciben al terminar
-  su turno. Comparte líder y relevo con Claude y OpenCode, sin cambiar sus rutas.
-- IDs estables y recibos persistentes evitan reencolar mensajes confirmados.
-  El CLI no ofrece clave de idempotencia: una caída entre encolar y guardar el
-  recibo puede duplicar un turno. No hay garantía de ejecución exactamente una vez.
-- Integraciones con Bot API falso: ejecutable de cola simulado y Codex TUI real
-  con proveedor local, entrega ociosa/ocupada y relevo en ambos sentidos.
-- Requiere daemon local y vínculo tras reiniciar. Sin relay de permisos de Codex
-  ni integración con `fleet cm`. Ver `codex/README.md`.
+- `codex/server.ts` exposes the shared tools and `telegram_bind` to explicitly
+  bind an interactive session UUID per repo.
+- Messages are admitted when `codex queue` exits with code 0. Unbound messages
+  and failures stay in the spool; busy sessions receive them after their turn
+  ends. Shares leader election and handoff with Claude and OpenCode without
+  changing their routes.
+- Stable IDs and persistent receipts prevent requeuing acknowledged messages.
+  The CLI has no idempotency key: a crash between queuing and saving the receipt
+  can duplicate a turn. Exactly-once execution is not guaranteed.
+- Fake Bot API integrations: mock queue executable and real Codex TUI with a
+  local provider, idle/busy delivery, and handoff in both directions.
+- Requires a local daemon and binding after restart. No Codex permission relay
+  or `fleet cm` integration. See `codex/README.md`.
 
-- Los fallos de Codex por hilo inexistente o ejecutable ausente pasan a `dead/`
-  de inmediato. Los transitorios reintentan con backoff de 1, 2, 4 y 8 s; el
-  quinto fallo consecutivo del mensaje en el proceso también pasa a `dead/`.
-  El backoff deja avanzar otros mensajes y la falta de vínculo conserva el spool.
-- El vínculo de Codex es inmutable hasta reiniciar; repetir el UUID es válido.
-  Se preparan los directorios antes de encolar, se protege la raíz de recibos
-  con `0700` y los errores MCP conservan su causa con redacción del token.
+- Codex failures caused by a missing thread or executable move to `dead/`
+  immediately. Transient failures retry with 1, 2, 4, and 8 s backoff; the fifth
+  consecutive failure for a message in the process also moves it to `dead/`.
+  Backoff lets other messages proceed, and missing bindings retain the spool.
+- Codex binding is immutable until restart; repeating the UUID is valid.
+  Directories are prepared before queuing, the receipt root is protected with
+  `0700`, and MCP errors preserve their cause while redacting the token.

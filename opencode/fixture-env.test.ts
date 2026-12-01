@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test'
 
-test('la integración reemplaza TELEGRAM_* heredadas y rechaza estado fuera del scratch', async () => {
+test('the integration replaces inherited TELEGRAM_* variables and rejects state outside scratch', async () => {
   const script = `
 from pathlib import Path
 from fixture_env import isolated_env
