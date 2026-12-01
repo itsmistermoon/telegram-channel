@@ -20,17 +20,29 @@ test('a second session reports the duplicate key and does not claim the channel'
       try { if (readdirSync(claims).length) break } catch {}
       await Bun.sleep(30)
     }
-    expect(readdirSync(claims)).toEqual([String(first.pid)])
+    expect(readdirSync(claims).filter(pid => /^\d+$/.test(pid))).toEqual([String(first.pid)])
     second = start()
     second.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '1' } } }) + '\n')
     await second.stdin.flush()
-    const output = await second.stdout.getReader().read()
+    const reader = second.stdout.getReader()
+    const output = await reader.read()
+    reader.releaseLock()
     const response = JSON.parse(new TextDecoder().decode(output.value))
     const warning = `another session already handles ${dir.split('/').pop()}; this session will not receive messages`
     expect(response.result.instructions).toContain(warning)
+    for (const name of ['reply','react','edit_message','download_attachment']) {
+      second.stdin.write(JSON.stringify({jsonrpc:'2.0',id:2,method:'tools/call',params:{name,arguments:{chat_id:'7',text:'blocked',message_id:'1',emoji:'👍',file_id:'fixture'}}})+'\n')
+      await second.stdin.flush()
+      const reader = second.stdout.getReader()
+      const reply = JSON.parse(new TextDecoder().decode((await reader.read()).value))
+      reader.releaseLock()
+      expect(reply.result.isError).toBe(true)
+      expect(JSON.stringify(reply.result)).toContain('Another session already handles')
+    }
+
     const stderr = await second.stderr.getReader().read()
     expect(new TextDecoder().decode(stderr.value)).toContain(warning)
-    expect(readdirSync(claims)).toEqual([String(first.pid)])
+    expect(readdirSync(claims).filter(pid => /^\d+$/.test(pid))).toEqual([String(first.pid)])
   } finally {
     api.stop(true)
     first.kill()
@@ -58,7 +70,7 @@ test('concurrent sessions in the same repo leave a single receiver', async () =>
       return JSON.parse(new TextDecoder().decode(output.value))
     }))
     expect(responses.filter(response => response.result.instructions.includes('another session already handles'))).toHaveLength(5)
-    expect(readdirSync(join(dir, 'claims', dir.split('/').pop()!))).toHaveLength(1)
+    expect(readdirSync(join(dir, 'claims', dir.split('/').pop()!)).filter(pid => /^\d+$/.test(pid))).toHaveLength(1)
   } finally {
     for (const session of sessions) session.kill()
     await Promise.all(sessions.map(session => session.exited))

@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
@@ -34,12 +34,13 @@ async function fixture(home?: string) {
   for (const key of Object.keys(originalEnv)) delete process.env[key]
   return {
     dir,
-    async session(key: string) {
+    sessions,
+    async session(key: string, accept?: (payload: Payload) => Promise<void>) {
       const directory = join(dir, key)
-      mkdirSync(directory)
+      mkdirSync(directory, {recursive:true})
       const messages: Payload[] = []
       const [transport] = InMemoryTransport.createLinkedPair()
-      sessions.push(await startChannel({directory, stateDir: dir, token: '123:fake', apiRoot: api.url.origin, transport, deliver: async payload => { messages.push(payload) }}))
+      sessions.push(await startChannel({directory, stateDir: dir, token: '123:fake', apiRoot: api.url.origin, transport, deliver: async payload => { messages.push(payload); await accept?.(payload) }}))
       return messages
     },
     send(topic = false) {
@@ -86,6 +87,44 @@ test('with a configured home the leader leaves unowned messages for that session
     const home = await f.session('home')
     await waitFor(() => home.length === 2)
     expect(home.map(m => m.params.content).sort()).toEqual(['DM', 'orphan topic'])
+    expect(leader).toEqual([])
+  } finally { await f.close() }
+})
+
+
+test('an expired owner stops before the next admission after another session takes over', async () => {
+  const f = await fixture('leader')
+  try {
+    await f.session('leader')
+    let successor: Payload[] = []
+    const original = await f.session('absent', async payload => {
+      if (payload.params.content !== 'first') return
+      const old = new Date(Date.now() - 31000)
+      for (const path of [join(f.dir,'owners','absent'), join(f.dir,'claims','absent',String(process.pid))]) utimesSync(path,old,old)
+      successor = await f.session('absent')
+    })
+    const router = createRouter<Payload>(f.dir,'leader')
+    for (const content of ['first','second']) {
+      router.spool('absent',{method:'notifications/claude/channel',params:{content}})
+      await Bun.sleep(2)
+    }
+    await waitFor(() => successor.length > 0 || original.length > 1)
+    expect(original.map(m => m.params.content)).toEqual(['first'])
+    expect(successor.map(m => m.params.content)).toEqual(['second'])
+    expect(f.sessions[1].duplicate).toBe(true)
+  } finally { await f.close() }
+})
+
+test('the leader routes gap messages to a waiting duplicate instead of home', async () => {
+  const f = await fixture('leader')
+  try {
+    const leader = await f.session('leader')
+    await f.session('absent')
+    const waiting = await f.session('absent')
+    await f.sessions[1].close()
+    f.send(true)
+    await waitFor(() => waiting.length > 0 || leader.length > 0)
+    expect(waiting.map(m => m.params.content)).toEqual(['orphan topic'])
     expect(leader).toEqual([])
   } finally { await f.close() }
 })
