@@ -208,18 +208,17 @@ if 'CODEX_LEADER_LOCAL' in args[4]:
         time.sleep(.8)
         assert len(queued()) == 1
         duplicate = MCP('B','codex')
-        assert duplicate.tool('telegram_bind',thread_id='00000000-0000-4000-8000-000000000002')['isError']
+        assert not duplicate.tool('telegram_bind',thread_id='00000000-0000-4000-8000-000000000002').get('isError')
+        assert duplicate.tool('reply',chat_id='-100',text='DUPLICATE_REPLY')['isError'], 'Binding must not grant ownership'
+        assert len(queued()) == 1, 'Bound duplicate must not consume the owner spool'
         codex.stop()
         wait_for(lambda:any('after the previous owner left' in line for line in duplicate.logs), 'duplicate claims released repo')
         incoming(22,'DUPLICATE_TAKEOVER')
-        wait_for(lambda:list((STATE/'spool'/'B').glob('*.json')), 'takeover waits for bind')
-        time.sleep(1.2)
-        assert len(queued()) == 1, 'Takeover still requires binding'
-        assert not duplicate.tool('telegram_bind',thread_id='00000000-0000-4000-8000-000000000001').get('isError')
-        wait_for(lambda:len(queued())==2, 'duplicate drains spool after binding')
+        wait_for(lambda:len(queued())==2, 'duplicate drains spool with previously saved binding')
+        assert queued()[-1][2] == '00000000-0000-4000-8000-000000000002'
         assert 'DUPLICATE_TAKEOVER' in queued()[-1][4]
         codex = duplicate
-        record('duplicate-owner-exit-takeover-pass')
+        record('duplicate-prebound-owner-exit-takeover-pass')
         (ROOT/'reject').touch()
         incoming(22,'RETRY_QUEUE')
         wait_for(lambda:any('did not admit' in line for line in codex.logs), 'failed queue')
@@ -269,7 +268,7 @@ if 'CODEX_LEADER_LOCAL' in args[4]:
         wait_for(lambda:quarantined('MISSING_EXECUTABLE'), 'missing codex executable quarantined', timeout=4)
         assert any('executable was not found' in line for line in absent.logs)
         record('missing-executable-quarantine-pass')
-        record('PASS', checks=['Claude leader to Codex follower','Codex takeover to Claude follower','one poller','MCP tools and topic reply','unbound retention','queue retry','stable persistent receipt','sender allowlist','duplicate repo rejected then takes over after owner exit','immutable binding','missing thread and executable quarantine','five failures with exponential backoff','healthy message during backoff','tool error causes'])
+        record('PASS', checks=['Claude leader to Codex follower','Codex takeover to Claude follower','one poller','MCP tools and topic reply','unbound retention','queue retry','stable persistent receipt','sender allowlist','duplicate retains bind and takes over after owner exit','immutable binding','missing thread and executable quarantine','five failures with exponential backoff','healthy message during backoff','tool error causes'])
     finally:
         for process in PROCESSES:
             if process.poll() is None: process.terminate()

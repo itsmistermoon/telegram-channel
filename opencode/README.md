@@ -25,7 +25,7 @@ to the OpenCode configuration.
 
 In the root session that will receive messages, run `/telegram-bind`. The command
 can rebind another root session in the same repo. An unbound session retains its
-messages in the spool. Duplicate repo sessions neither receive messages nor bind.
+messages in the spool. Duplicate repo sessions can save a binding while waiting for the owner to exit or its lease to expire. The binding applies when the duplicate claims the repo; until then it neither receives messages nor replies.
 Worktrees share their main repo's key through `git-common-dir`.
 
 Admitted messages arrive with `delivery: "steer"`. `reply` keeps Claude's
