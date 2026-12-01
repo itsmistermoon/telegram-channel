@@ -9,7 +9,7 @@ A Telegram channel for coding agents. One bot serves many agent sessions at once
 How it routes:
 
 - Each session claims its repo key (the main repo name, so worktrees share it).
-- One session, the leader, polls the bot and spools each message to the live session of its topic, or to the home key (`TELEGRAM_HOME_KEY`, default `moonbase`) when no session owns it.
+- One session, the leader, polls the bot and spools each message to the live session of its topic, or to the current leader when no session owns it (General, DMs without topics, and topics without a live session). The leader also drains abandoned spools. Set `TELEGRAM_HOME_KEY` to send these messages to a fixed repo key instead; that home session drains abandoned spools.
 - When the leader exits, another session takes over within seconds. Liveness uses heartbeats, so recycled PIDs don't hold a dead lease.
 - Spooled messages are deleted only after the session admits them (at-least-once delivery).
 
@@ -56,7 +56,7 @@ Each session creates `<state-dir>/claims/<repo-key>/<server-pid>`. A duplicate s
 TELEGRAM_STATE_DIR="<state-dir>" claude --dangerously-load-development-channels plugin:telegram@telegram-channel
 ```
 
-For a launcher, shared topic registry and notification setup, see [NOTIFICATIONS.md](https://github.com/itsmistermoon/skills/blob/main/skills/mission-control-center/mcc-setup/references/NOTIFICATIONS.md).
+To share topics with another script, set `TELEGRAM_TOPICS_FILE` to a registry file (default `<state-dir>/topics.tsv`). Each line is `name<TAB>thread_id`, with a literal tab between the repo name and Telegram thread ID. A script that creates a forum topic can write its name and ID there so the channel recognizes it and routes messages to the matching repo session.
 
 **5. Pair.**
 
