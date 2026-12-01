@@ -1,6 +1,21 @@
-# Telegram
+# telegram-channel
 
-OpenCode también puede compartir este canal con Claude: [instalación y límites](./opencode/README.md).
+A Telegram channel for coding agents. One bot serves many agent sessions at once: each session receives the messages of the forum topic named after its git repo, and replies in that topic.
+
+- **Claude Code**: an MCP server with a channel (`--dangerously-load-development-channels`).
+- **OpenCode**: a V2 server plugin, see [opencode/README.md](./opencode/README.md).
+- Both share the same state directory, bot and topics, and can run side by side: one repo, one session.
+
+How it routes:
+
+- Each session claims its repo key (the main repo name, so worktrees share it).
+- One session, the leader, polls the bot and spools each message to the live session of its topic, or to the home key (`TELEGRAM_HOME_KEY`, default `moonbase`) when no session owns it.
+- When the leader exits, another session takes over within seconds. Liveness uses heartbeats, so recycled PIDs don't hold a dead lease.
+- Spooled messages are deleted only after the session admits them (at-least-once delivery).
+
+Forked from [claude-plugins-official/telegram](https://github.com/anthropics/claude-plugins-official) 0.0.7 (Apache-2.0). Differences: [CHANGES.md](./CHANGES.md).
+
+## Claude Code setup
 
 Connect a Telegram bot to your Claude Code with an MCP server.
 
@@ -24,10 +39,9 @@ BotFather replies with a token that looks like `123456789:AAHfiqksKZ8...` — th
 
 **2. Install the plugin.**
 
-Install the marketplace and this fork:
 ```sh
-claude plugin marketplace add itsmistermoon/skills
-claude plugin install telegram@itsmistermoon-skills --scope user
+claude plugin marketplace add itsmistermoon/telegram-channel
+claude plugin install telegram@telegram-channel --scope user
 ```
 
 **3. Give the server the token.**
@@ -39,10 +53,10 @@ Each session creates `<state-dir>/claims/<repo-key>/<server-pid>`. A duplicate s
 **4. Launch with the channel flag.**
 
 ```sh
-TELEGRAM_STATE_DIR="<state-dir>" claude --dangerously-load-development-channels plugin:telegram@itsmistermoon-skills
+TELEGRAM_STATE_DIR="<state-dir>" claude --dangerously-load-development-channels plugin:telegram@telegram-channel
 ```
 
-For a launcher, shared topic registry and notification setup, see [NOTIFICATIONS.md](../mcc-setup/references/NOTIFICATIONS.md).
+For a launcher, shared topic registry and notification setup, see [NOTIFICATIONS.md](https://github.com/itsmistermoon/skills/blob/main/skills/mission-control-center/mcc-setup/references/NOTIFICATIONS.md).
 
 **5. Pair.**
 
@@ -92,3 +106,13 @@ only sees messages as they arrive — no `fetch_messages` tool exists. The local
 daily logs contain messages seen while the channel was running.
 
 Photos are downloaded on arrival. Other attachments can be downloaded using the `attachment_file_id` provided with an incoming message; historical messages cannot be retrieved.
+
+## Development
+
+```sh
+bun install && bun install --cwd opencode
+bun test
+python3 opencode/verify.py   # Claude ↔ OpenCode integration against a fake Bot API
+```
+
+The tests never touch a real bot. `verify.py` refuses to run with state outside its scratch directory.

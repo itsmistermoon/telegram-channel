@@ -7,13 +7,13 @@ otro proceso ni otro protocolo de polling.
 
 ## Instalación local
 
-Desde `telegram-plugin/`, ejecuta `bun install` y luego `bun install --cwd opencode`.
+Desde la raíz del repo, ejecuta `bun install` y luego `bun install --cwd opencode`.
 Agrega el directorio absoluto del plugin a la configuración de OpenCode:
 
 ```json
 {
   "plugins": [{
-    "package": "/ruta/skills/skills/mission-control-center/telegram-plugin/opencode",
+    "package": "/ruta/telegram-channel/opencode",
     "options": {"stateDir": "/ruta/privada/al/estado-compartido"}
   }]
 }
@@ -57,7 +57,6 @@ mensajes. Un error repetido se informa a lo sumo una vez cada 30 s.
 ## Verificación sin Telegram real
 
 ```sh
-cd skills/mission-control-center/telegram-plugin
 bun test
 python3 opencode/verify.py
 ```

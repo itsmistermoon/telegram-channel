@@ -1,0 +1,13 @@
+{
+  "name": "telegram-channel",
+  "owner": {
+    "name": "itsmistermoon"
+  },
+  "plugins": [
+    {
+      "name": "telegram",
+      "source": "./",
+      "description": "Telegram channel with forum-topic routing by repo, shared by Claude Code and OpenCode sessions."
+    }
+  ]
+}
