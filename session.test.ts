@@ -66,3 +66,59 @@ test('concurrent sessions in the same repo leave a single receiver', async () =>
     rmSync(dir, {recursive: true, force: true})
   }
 })
+
+for (const departure of ['expiry', 'clean exit']) {
+  test(`duplicates elect one receiver and drain its spool after owner ${departure}`, async () => {
+    const {mkdirSync, writeFileSync, utimesSync, readFileSync} = await import('fs')
+    const dir = mkdtempSync(join(tmpdir(), 'telegram-takeover-'))
+    const key = dir.split('/').pop()!
+    const claims = join(dir, 'claims', key)
+    const owner = join(dir, 'owners', key)
+    mkdirSync(claims, {recursive:true})
+    mkdirSync(join(dir, 'owners'))
+    const claim = join(claims, String(process.pid))
+    for (const file of [owner, claim]) writeFileSync(file, `${process.pid} fixture`)
+    const api = Bun.serve({port:0, async fetch(req) {
+      const method = new URL(req.url).pathname.split('/').pop()
+      if (method === 'getUpdates') await Bun.sleep(20)
+      return Response.json({ok:true, result:method === 'getUpdates' ? [] : method === 'getMe' ? {id:123,is_bot:true,first_name:'Fixture',username:'fixture_bot'} : true})
+    }})
+    const sessions = Array.from({length:2}, () => Bun.spawn(['bun','server.ts'], {
+      cwd:import.meta.dir, env:{...process.env, TELEGRAM_STATE_DIR:dir, TELEGRAM_BOT_TOKEN:'123:fake', TELEGRAM_API_ROOT:api.url.origin, CLAUDE_PROJECT_DIR:dir},
+      stdin:'pipe', stdout:'pipe', stderr:'pipe',
+    }))
+    try {
+      for (const session of sessions) {
+        session.stdin.write(JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'fixture',version:'1'}}})+'\n')
+        await session.stdin.flush()
+        const reader = session.stdout.getReader()
+        const response = JSON.parse(new TextDecoder().decode((await reader.read()).value))
+        reader.releaseLock()
+        expect(response.result.instructions).toContain('another session already handles')
+        session.stdin.write(JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'})+'\n')
+        await session.stdin.flush()
+      }
+      mkdirSync(join(dir,'spool',key), {recursive:true})
+      const spool = join(dir,'spool',key,'pending.json')
+      writeFileSync(spool, JSON.stringify({method:'notifications/claude/channel',params:{content:'TAKEOVER_PENDING'}}))
+      for (const file of [owner,claim]) {
+        if (departure === 'clean exit') rmSync(file)
+        else { const old = new Date(Date.now()-31000); utimesSync(file,old,old) }
+      }
+      for (let i=0;i<120;i++) {
+        try { if (sessions.some(s => readFileSync(owner,'utf8').startsWith(`${s.pid} `))) break } catch {}
+        await Bun.sleep(50)
+      }
+      const winner = sessions.find(s => readFileSync(owner,'utf8').startsWith(`${s.pid} `))
+      expect(winner).toBeDefined()
+      const output = await Promise.race([winner!.stdout.getReader().read(), Bun.sleep(3000).then(() => {throw new Error('spool not delivered')})])
+      expect(new TextDecoder().decode(output.value)).toContain('TAKEOVER_PENDING')
+      expect(readdirSync(claims).filter(pid => sessions.some(s => String(s.pid)===pid))).toEqual([String(winner!.pid)])
+    } finally {
+      for (const session of sessions) session.kill()
+      await Promise.all(sessions.map(s => s.exited))
+      api.stop(true)
+      rmSync(dir,{recursive:true,force:true})
+    }
+  }, 15000)
+}

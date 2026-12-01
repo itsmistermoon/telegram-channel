@@ -44,7 +44,7 @@ rollout (`$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<date>-<uuid>.jsonl`, with
 belong to another session. Explicit binding avoids guessing between sessions or
 worktrees. Repeating the same UUID is idempotent; changing it requires restarting
 the server. Do not bind subagents. Bind again after restarting the server.
-A duplicate repo session cannot bind or use tools.
+A duplicate repo session waits for the owner to exit or its lease to expire. Once it claims the repo, call `telegram_bind` before receiving messages or using tools.
 
 ## Delivery and limits
 

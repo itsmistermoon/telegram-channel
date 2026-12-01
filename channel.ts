@@ -98,8 +98,8 @@ export async function startChannel(options: {
   const CLAIM_FILE = join(CLAIMS_DIR, KEY, String(process.pid))
   const claimLease = createLease(CLAIM_FILE, identity)
   const ownerLease = createLease(OWNER_FILE, identity)
-  const duplicate = readdirSync(join(CLAIMS_DIR, KEY)).some(pid => isLiveRecord(join(CLAIMS_DIR, KEY, pid), Number(pid))) || !ownerLease.acquire()
-  const duplicateWarning = `another session already handles ${KEY}; this session will not receive messages`
+  let duplicate = readdirSync(join(CLAIMS_DIR, KEY)).some(pid => isLiveRecord(join(CLAIMS_DIR, KEY, pid), Number(pid))) || !ownerLease.acquire()
+  const duplicateWarning = `another session already handles ${KEY}; this session will not receive messages until it can claim the repo`
   if (duplicate) process.stderr.write(`telegram channel: ${duplicateWarning}\n`)
   else writeFileSync(CLAIM_FILE, identity, { mode: 0o600 })
 
@@ -485,7 +485,7 @@ export async function startChannel(options: {
         },
       },
       instructions: [
-        ...(duplicate ? [duplicateWarning, ''] : []),
+        ...(duplicate ? [duplicateWarning, 'This session keeps watching the claim and automatically takes over when the owner exits or its heartbeat expires (over 30 seconds). Stderr announces when it claims the repo; OpenCode and Codex still require binding.', ''] : []),
         'The sender reads Telegram, not this session. Anything you want them to see must go through the reply tool — your transcript output never reaches their chat.',
         '',
         'Messages from Telegram arrive as <channel source="telegram" chat_id="..." message_id="..." user="..." ts="...">. If the tag has an image_path attribute, Read that file — it is a photo the sender attached. If the tag has attachment_file_id, call download_attachment with that file_id to fetch the file, then Read the returned path. Reply with the reply tool — pass chat_id back. Use reply_to (set to a message_id) only when replying to an earlier message; the latest message doesn\'t need a quote-reply, omit reply_to for normal responses.',
@@ -762,7 +762,13 @@ export async function startChannel(options: {
   }
 
   async function drainSpools(): Promise<void> {
-    if (duplicate) return
+    if (shuttingDown) return
+    if (duplicate) {
+      if (readdirSync(join(CLAIMS_DIR, KEY)).some(pid => isLiveRecord(join(CLAIMS_DIR, KEY, pid), Number(pid))) || !ownerLease.acquire()) return
+      writeFileSync(CLAIM_FILE, identity, { mode: 0o600 })
+      duplicate = false
+      process.stderr.write(`telegram channel: claimed ${KEY} after the previous owner left; receiving messages (adapters still require binding)\n`)
+    }
     await router.deliver(KEY, KEY === HOME_KEY ? liveKeys() : new Set(), notify, {
       drainAbandoned: KEY === HOME_KEY && (env.TELEGRAM_HOME_KEY !== undefined || pollingLeader),
       onDead: (id, error) => { process.stderr.write(`telegram channel: quarantined ${id}: ${safeError(error)}\n`) },
@@ -1164,7 +1170,9 @@ export async function startChannel(options: {
   // (MCP stdin keeps it running). Outbound tools kept working but the bot was
   // deaf to inbound messages until a full restart.
   void (async () => {
-    if (duplicate) return
+    // Duplicates wait for their repo claim before competing for leadership.
+    while (!shuttingDown && duplicate) await new Promise(r => setTimeout(r, 1000))
+    if (shuttingDown) return
     // Followers wait for the leader to go away, then take over polling.
     while (!shuttingDown && !tryLead()) await new Promise(r => setTimeout(r, 5000))
     if (shuttingDown) return
@@ -1209,5 +1217,5 @@ export async function startChannel(options: {
     }
   })()
 
-  return { close: shutdown, key: KEY, duplicate, safeError }
+  return { close: shutdown, key: KEY, get duplicate() { return duplicate }, safeError }
 }
