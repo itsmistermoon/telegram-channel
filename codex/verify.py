@@ -208,19 +208,28 @@ if 'CODEX_LEADER_LOCAL' in args[4]:
         time.sleep(.8)
         assert len(queued()) == 1
         duplicate = MCP('B','codex')
-        assert duplicate.tool('telegram_bind',thread_id='00000000-0000-4000-8000-000000000002')['isError']
-        duplicate.stop()
+        assert not duplicate.tool('telegram_bind',thread_id='00000000-0000-4000-8000-000000000002').get('isError')
+        assert duplicate.tool('reply',chat_id='-100',text='DUPLICATE_REPLY')['isError'], 'Binding must not grant ownership'
+        assert len(queued()) == 1, 'Bound duplicate must not consume the owner spool'
+        codex.stop()
+        wait_for(lambda:any('after the previous owner left' in line for line in duplicate.logs), 'duplicate claims released repo')
+        incoming(22,'DUPLICATE_TAKEOVER')
+        wait_for(lambda:len(queued())==2, 'duplicate drains spool with previously saved binding')
+        assert queued()[-1][2] == '00000000-0000-4000-8000-000000000002'
+        assert 'DUPLICATE_TAKEOVER' in queued()[-1][4]
+        codex = duplicate
+        record('duplicate-prebound-owner-exit-takeover-pass')
         (ROOT/'reject').touch()
         incoming(22,'RETRY_QUEUE')
         wait_for(lambda:any('did not admit' in line for line in codex.logs), 'failed queue')
         assert list((STATE/'spool'/'B').glob('*.json'))
         (ROOT/'reject').unlink()
-        wait_for(lambda:len(queued())==2, 'retry queue')
+        wait_for(lambda:len(queued())==3, 'retry queue')
         record('retention-retry-replay-allowlist-duplicate-pass')
         incoming(22,'MISSING_THREAD')
         wait_for(lambda:list((STATE/'dead'/'B').glob('*.json')), 'missing thread quarantined immediately', timeout=4)
         incoming(22,'AFTER_MISSING')
-        wait_for(lambda:len(queued())==3, 'message after missing thread')
+        wait_for(lambda:len(queued())==4, 'message after missing thread')
         record('missing-thread-quarantine-pass')
         claude.stop()
         wait_for(lambda:'codex' in POLLS, 'Codex takes leadership', timeout=12)
@@ -229,7 +238,7 @@ if 'CODEX_LEADER_LOCAL' in args[4]:
         wait_for(lambda:any('CODEX_TO_CLAUDE' in json.dumps(m) for m in follower.messages), 'Codex leader to Claude')
         assert not follower.tool('reply',chat_id='-100',message_thread_id='11',text='CLAUDE_REPLY').get('isError')
         incoming(22,'CODEX_LEADER_LOCAL')
-        wait_for(lambda:len(queued())==4, 'Codex leader local queue call')
+        wait_for(lambda:len(queued())==5, 'Codex leader local queue call')
         wait_for(lambda:(ROOT/'admission-pending').exists(), 'queue paused before exit')
         # Recording argv is not admission: queue must exit, persist its receipt,
         # and let the router acknowledge this exact spool file before restart.
@@ -242,11 +251,11 @@ if 'CODEX_LEADER_LOCAL' in args[4]:
         restarted.tool('telegram_bind',thread_id='00000000-0000-4000-8000-000000000003')
         replay.write_text(json.dumps({'method':'notifications/claude/channel','params':{'content':'CLAUDE_TO_CODEX','meta':{'chat_id':'-100','message_id':'1','message_thread_id':'22'}}}))
         wait_for(lambda:not replay.exists(), 'persistent replay receipt')
-        assert len(queued()) == 4
+        assert len(queued()) == 5
         incoming(22,'EXHAUST_RETRY')
         wait_for(lambda:(ROOT/'failed-attempts.jsonl').exists(), 'first transient failure')
         incoming(22,'AFTER_TRANSIENT')
-        wait_for(lambda:len(queued())==5, 'healthy message during backoff', timeout=4)
+        wait_for(lambda:len(queued())==6, 'healthy message during backoff', timeout=4)
         wait_for(lambda:quarantined('EXHAUST_RETRY'), 'five failures quarantined', timeout=25)
         attempts = [json.loads(line) for line in (ROOT/'failed-attempts.jsonl').read_text().splitlines()]
         assert len(attempts)==5, attempts
@@ -259,7 +268,7 @@ if 'CODEX_LEADER_LOCAL' in args[4]:
         wait_for(lambda:quarantined('MISSING_EXECUTABLE'), 'missing codex executable quarantined', timeout=4)
         assert any('executable was not found' in line for line in absent.logs)
         record('missing-executable-quarantine-pass')
-        record('PASS', checks=['Claude leader to Codex follower','Codex takeover to Claude follower','one poller','MCP tools and topic reply','unbound retention','queue retry','stable persistent receipt','sender allowlist','duplicate repo rejected','immutable binding','missing thread and executable quarantine','five failures with exponential backoff','healthy message during backoff','tool error causes'])
+        record('PASS', checks=['Claude leader to Codex follower','Codex takeover to Claude follower','one poller','MCP tools and topic reply','unbound retention','queue retry','stable persistent receipt','sender allowlist','duplicate retains bind and takes over after owner exit','immutable binding','missing thread and executable quarantine','five failures with exponential backoff','healthy message during backoff','tool error causes'])
     finally:
         for process in PROCESSES:
             if process.poll() is None: process.terminate()

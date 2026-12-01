@@ -37,7 +37,6 @@ export default Plugin.define({
       name: 'telegram-bind',
       description: 'Bind this root session to the Telegram channel for this repo',
       execute: async input => {
-        if (channel.duplicate) throw new Error(`Another session already handles ${channel.key}`)
         const session = await ctx.session.get({sessionID: input.sessionID})
         if (session.parentID) throw new Error('Bind a root session, not a subagent')
         sessionID = input.sessionID
@@ -48,6 +47,7 @@ export default Plugin.define({
     await ctx.tool.transform(editor => editor.add({
       name: 'reply', description: reply.description!, options: {codemode: false}, input: reply.inputSchema,
       execute: async (input, context) => {
+        if (channel.duplicate) throw new Error(`Another session already handles ${channel.key}`)
         if (context.sessionID !== sessionID) throw new Error('Only the Telegram-bound session may reply')
         const result = await client.callTool({name: 'reply', arguments: input as Record<string, unknown>})
         if (result.isError) throw new Error(JSON.stringify(result.content))
