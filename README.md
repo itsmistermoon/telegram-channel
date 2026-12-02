@@ -119,3 +119,7 @@ python3 codex/verify-real.py # Real Codex TUI, queue and MCP with local fake ser
 ```
 
 The tests never touch a real bot. `verify.py` refuses to run with state outside its scratch directory.
+
+## Bind receipts
+
+OpenCode `/telegram-bind` and Codex `telegram_bind` atomically write `<stateDir>/bindings/<key>.json` (0600; directory 0700) after accepting the binding, including while duplicate. Fields: `adapter`, `sessionID`, `directory`, `key`, `boundAt` (UTC ISO timestamp). One file per repo key; each bind replaces it. It contains no Telegram messages, chat IDs or credentials. This confirms bind execution only, not claim ownership or message delivery. Consumers must match the adapter, session ID and directory, and require a timestamp newer than their launch to reject stale receipts.

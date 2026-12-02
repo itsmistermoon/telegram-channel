@@ -189,6 +189,10 @@ if 'CODEX_LEADER_LOCAL' in args[4]:
         assert not queued()
         assert not codex.tool('telegram_bind',thread_id='00000000-0000-4000-8000-000000000001').get('isError')
         assert not codex.tool('telegram_bind',thread_id='00000000-0000-4000-8000-000000000001').get('isError')
+        receipt = json.loads((STATE/'bindings'/'B.json').read_text())
+        assert receipt['adapter'] == 'codex' and receipt['sessionID'] == '00000000-0000-4000-8000-000000000001', receipt
+        assert receipt['key'] == 'B' and Path(receipt['directory']).name == 'B', receipt
+        assert (STATE/'bindings'/'B.json').stat().st_mode & 0o777 == 0o600
         changed = codex.tool('telegram_bind',thread_id='00000000-0000-4000-8000-000000000002')
         assert changed['isError'] and 'restart' in json.dumps(changed), changed
         wait_for(lambda:len(queued())==1, 'Codex admission')

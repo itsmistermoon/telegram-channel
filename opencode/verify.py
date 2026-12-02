@@ -131,8 +131,13 @@ class Instance:
             payload['location'] = {'directory': str(directory)}
         return self.api('POST', '/api/session', payload)['data']['id']
 
-    def bind(self, sid):
+    def bind(self, sid, directory=None):
         self.api('POST', f'/api/session/{sid}/command', {'name': 'telegram-bind', 'text': ''})
+        directory = directory or self.repo
+        receipt = json.loads((STATE/'bindings'/(directory.name+'.json')).read_text())
+        assert receipt['adapter'] == 'opencode' and receipt['sessionID'] == sid, receipt
+        assert Path(receipt['directory']).resolve() == directory.resolve() and receipt['key'] == directory.name, receipt
+        assert (STATE/'bindings'/(directory.name+'.json')).stat().st_mode & 0o777 == 0o600
 
     def context(self, sid):
         return self.api('GET', f'/api/session/{sid}/context')['data']
@@ -321,7 +326,7 @@ try:
     cdir = ROOT/'C'
     init_repo(cdir)
     sc = b.session('C on same server', cdir)
-    b.bind(sc)
+    b.bind(sc, cdir)
     incoming(33,'ONLY_C')
     wait_for(lambda:any(x.get('text')=='ONLY_C' for x in SENDS),'second location in one server')
     assert 'ONLY_C' not in json.dumps(b.context(sb))

@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import {writeBindingReceipt} from './binding'
 /**
  * Shared Telegram channel runtime for Claude Code and OpenCode.
  *
@@ -1238,5 +1239,11 @@ export async function startChannel(options: {
     }
   })()
 
-  return { close: shutdown, key: KEY, get duplicate() { return duplicate }, safeError }
+  return {
+    close: shutdown, key: KEY, safeError,
+    get duplicate() { return duplicate },
+    recordBinding: (adapter: 'opencode' | 'codex', sessionID: string) => writeBindingReceipt(STATE_DIR, {
+      adapter, sessionID, directory: options.directory ?? env.CLAUDE_PROJECT_DIR ?? process.cwd(), key: KEY,
+    }),
+  }
 }

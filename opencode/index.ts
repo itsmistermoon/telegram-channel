@@ -39,6 +39,7 @@ export default Plugin.define({
       execute: async input => {
         const session = await ctx.session.get({sessionID: input.sessionID})
         if (session.parentID) throw new Error('Bind a root session, not a subagent')
+        channel.recordBinding('opencode', input.sessionID)
         sessionID = input.sessionID
       },
     }))

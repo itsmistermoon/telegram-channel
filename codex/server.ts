@@ -68,7 +68,9 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({tools:[...tools, 
 server.setRequestHandler(CallToolRequestSchema, async request => {
   try {
     if (request.params.name === 'telegram_bind') {
-      delivery.bind(String(request.params.arguments?.thread_id ?? ''))
+      const id = String(request.params.arguments?.thread_id ?? '')
+      delivery.bind(id)
+      channel.recordBinding('codex', id.toLowerCase())
       bound = true
       return {content:[{type:'text',text:`Telegram bound for ${channel.key}`}]}
     }
