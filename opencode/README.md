@@ -54,18 +54,14 @@ messages. A repeated error is reported at most once every 30 s.
 
 ## Verification without real Telegram
 
-```sh
-bun test
-python3 opencode/verify.py
-```
-
-The integration starts a Claude MCP server with a mock client, real OpenCode,
+Commands: `README.md`, Development. `opencode/verify.py`
+starts a Claude MCP server with a mock client, real OpenCode,
 a fake Bot API, and a local model provider. It uses temporary repos and XDG
 configuration, a fake token, and no production credentials. Checks routing in
 both directions, handoff, rejected senders, in-topic replies, files, unbound
 retention, retries, `steer` while busy, and multiple locations in one process.
-Prints the temporary evidence and log paths. Includes heartbeats, quarantine,
-and redacted download errors. Does not require `ps`.
+Prints the temporary evidence and log paths. Also covers heartbeats, quarantine,
+and redacted download errors; it runs without `ps`.
 
 `TELEGRAM_API_ROOT` (Claude) and `options.apiRoot` (OpenCode) allow targeting the
 fake Bot API. Omit them in production to use Telegram's endpoint.

@@ -69,8 +69,6 @@ With Claude Code running from the previous step, DM your bot on Telegram — it 
 
 Your next DM reaches the assistant.
 
-> Unlike Discord, there's no server invite step — Telegram bots accept DMs immediately. Pairing handles the user-ID lookup so you never touch numeric IDs.
-
 **6. Lock it down.**
 
 Pairing is for capturing IDs. Once you're in, switch to `allowlist` so strangers don't get pairing-code replies. Ask Claude to do it, or `/telegram:access policy allowlist` directly.
@@ -102,9 +100,7 @@ as a document instead (long-press → Send as File).
 
 ## Local history
 
-Telegram's Bot API exposes **neither** message history nor search. The bot
-only sees messages as they arrive — no `fetch_messages` tool exists. The local
-daily logs contain messages seen while the channel was running.
+Telegram's Bot API exposes no message history or search, so there is no `fetch_messages` tool. The bot sees messages as they arrive; the local daily logs hold those seen while the channel was running.
 
 Photos are downloaded on arrival. Other attachments can be downloaded using the `attachment_file_id` provided with an incoming message; historical messages cannot be retrieved.
 
@@ -115,10 +111,10 @@ bun install && bun install --cwd opencode
 bun test
 python3 opencode/verify.py   # Claude ↔ OpenCode integration against a fake Bot API
 python3 codex/verify.py      # Claude ↔ Codex with a recording queue executable
-python3 codex/verify-real.py # Real Codex TUI, queue and MCP with local fake services
+python3 codex/verify-real.py # Real Codex CLI: TUI, queue and MCP with local fake services
 ```
 
-The tests never touch a real bot. `verify.py` refuses to run with state outside its scratch directory.
+The tests run against a fake Bot API. `verify.py` aborts when state falls outside its scratch directory.
 
 ## Bind receipts
 

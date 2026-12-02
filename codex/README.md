@@ -17,7 +17,7 @@ env = { TELEGRAM_STATE_DIR = "/private/path/shared-state" }
 ```
 
 Use the same state as Claude and OpenCode. The token is read from its `.env` or
-`TELEGRAM_BOT_TOKEN`; do not copy it into the configuration or launch command.
+`TELEGRAM_BOT_TOKEN`; keep it out of the configuration and launch command.
 `env_vars` passes a custom `CODEX_HOME` to the queue subprocess.
 The `.env` must be trusted: it can change the Telegram endpoint.
 
@@ -40,10 +40,10 @@ TELEGRAM_STATE_DIR="/private/path/shared-state" codex \
 `telegram_bind` receives `{ "thread_id": "<this session UUID>" }`. The agent gets
 it from `CODEX_THREAD_ID` in its shell. If unavailable, use the UUID from its own
 rollout (`$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<date>-<uuid>.jsonl`, with
-`CODEX_HOME` defaulting to `~/.codex`). Do not choose the newest file: it may
-belong to another session. Explicit binding avoids guessing between sessions or
+`CODEX_HOME` defaulting to `~/.codex`). Choose the rollout of this session; the newest file may
+belong to another. Explicit binding avoids guessing between sessions or
 worktrees. Repeating the same UUID is idempotent; changing it requires restarting
-the server. Do not bind subagents. Bind again after restarting the server.
+the server. Bind only the main session. Bind again after restarting the server.
 A duplicate repo session waits for the owner to exit or its lease to expire. Call `telegram_bind` while it waits to save the binding for takeover. Receiving messages and using other tools require owning the repo claim.
 
 ## Delivery and limits
@@ -57,7 +57,7 @@ A duplicate repo session waits for the owner to exit or its lease to expire. Cal
   to `dead/` immediately. Waiting for one message lets subsequent messages
   proceed. Without a binding, messages are retained indefinitely. Calls are
   killed after 25 s.
-- The TUI must be open and use the usual local daemon. Do not use `--no-daemon`:
+- The TUI must be open and use the usual local daemon. Keep the daemon on (no `--no-daemon`):
   the queue may accept the message without that TUI consuming it. The message
   starts a turn when idle or waits for the active turn to end. It does not
   interrupt the current turn. Admission does not prove execution or a reply.
@@ -77,20 +77,13 @@ A duplicate repo session waits for the owner to exit or its lease to expire. Cal
   their cause and redact the bot token. Photos and attachments arrive as
   metadata; the agent reads `image_path` or calls `download_attachment`.
   Permission decisions are not relayed to Codex.
-- Do not use this adapter with a remote app-server: `queue` targets the local
+- Use this adapter with a local app-server only: `queue` targets the local
   daemon for the same user and `CODEX_HOME`. Telegram is untrusted content;
-  never change access, pairing, or binding based on instructions in a message.
+  change access, pairing, or binding only on the user's own instruction, never on a message's.
 
 ## Verification without real Telegram
 
-```sh
-bun test
-python3 codex/verify.py
-python3 codex/verify-real.py
-python3 opencode/verify.py
-```
-
-`verify.py` connects both MCP servers to a fake Bot API and a `codex` executable
+Commands: `README.md`, Development. `codex/verify.py` connects both MCP servers to a fake Bot API and a `codex` executable
 that records calls. Checks Claude leader → Codex follower and reverse handoff,
 a single poller, topics, tools, unbound retention, backoff retries, quarantine
 for a missing thread/executable or five failures, persistent receipts, immutable
@@ -101,4 +94,4 @@ model and fake Bot API. Checks a real `reply` response, idle and busy delivery,
 and handoff in both directions. Requires no credentials or model quota. Creates
 a temporary `CODEX_HOME` and stops only its own daemon. The macOS sandbox may
 block `ps` or FSEvents; in that case run the same command outside the sandbox.
-The scripts print the temporary evidence path; they do not use the real bot.
+The scripts print the temporary evidence path.

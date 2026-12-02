@@ -4,7 +4,7 @@ Upstream request: https://github.com/anthropics/claude-plugins-official/issues/8
 
 - **Topics in and out.** Inbound messages carry `message_thread_id`, `topic` (topic name), and `quoted` (text of the message being replied to). `reply` takes `message_thread_id`; text and files stay in that topic. The server instructions tell the session to reply in-topic.
 - **Routing by repo.** Every session started with the channel claims its repo key: the basename of the main git repo of its project dir (worktrees count as their repo). One session, the leader, polls the bot and routes each message by topic name: to a live session with that key, else to the current leader, unless `TELEGRAM_HOME_KEY` selects a fixed home repo key. Other sessions read their spool under `$TELEGRAM_STATE_DIR/spool/<key>/`. When the leader exits, another session takes over within 5 s. The leader (or configured home session) also drains General and spools of keys with no live session.
-- **Shared topic registry.** `TELEGRAM_TOPICS_FILE` (default `$TELEGRAM_STATE_DIR/topics.tsv`, lines `name<TAB>thread_id`) maps topic ids to names; a notifier script can write it when it creates a topic.
+- **Shared topic registry.** `TELEGRAM_TOPICS_FILE` (default `$TELEGRAM_STATE_DIR/topics.tsv`, lines `name<TAB>thread_id`) maps topic ids to names; a notifier script writes it when it creates a topic.
 - **Permission replies** (text or buttons) are broadcast to every live session; each ignores request ids it does not own.
 - **Duplicate sessions.** Only the first session for a repo key claims and receives that key; later sessions get a warning in stderr and MCP instructions, then keep watching. After the owner exits or its heartbeat expires (over 30 s), one waiting session claims the key exclusively and drains its spool. OpenCode and Codex still require an explicit bind, which duplicates can save while waiting and use automatically after takeover. Waiting sessions keep their repo routable during the handoff. A former owner checks its lease before each admission and stops receiving when ownership changes. Duplicate sessions cannot use outbound tools. Stderr announces the takeover. Restart all bot sessions when updating this behavior.
 - **Local history.** Accepted messages, sends and edits are recorded in daily local-time logs, with credential redaction. Claims identify the session with an active channel to Claude hooks.
@@ -56,14 +56,8 @@ Upstream request: https://github.com/anthropics/claude-plugins-official/issues/8
 - Requires a local daemon and binding after restart. No Codex permission relay
   or `fleet cm` integration. See `codex/README.md`.
 
-- Codex failures caused by a missing thread or executable move to `dead/`
-  immediately. Transient failures retry with 1, 2, 4, and 8 s backoff; the fifth
-  consecutive failure for a message in the process also moves it to `dead/`.
-  Backoff lets other messages proceed, and missing bindings retain the spool.
-- Codex binding is immutable until restart; repeating the UUID is valid.
-  Directories are prepared before queuing, the receipt root is protected with
-  `0700`, and MCP errors preserve their cause while redacting the token.
+- Codex retry, `dead/` quarantine, immutable binding and receipt details: `codex/README.md`.
 
 ## Bind receipts
 
-OpenCode `/telegram-bind` and Codex `telegram_bind` atomically write `<stateDir>/bindings/<key>.json` (0600; directory 0700) after accepting the binding, including while duplicate. Fields: `adapter`, `sessionID`, `directory`, `key`, `boundAt` (UTC ISO timestamp). One file per repo key; each bind replaces it. It contains no Telegram messages, chat IDs or credentials. This confirms bind execution only, not claim ownership or message delivery. Consumers must match the adapter, session ID and directory, and require a timestamp newer than their launch to reject stale receipts.
+OpenCode `/telegram-bind` and Codex `telegram_bind` write `<stateDir>/bindings/<key>.json`. Format and consumer rules: [README.md](./README.md#bind-receipts).
