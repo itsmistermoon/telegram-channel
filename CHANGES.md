@@ -53,8 +53,7 @@ Upstream request: https://github.com/anthropics/claude-plugins-official/issues/8
   can duplicate a turn. Exactly-once execution is not guaranteed.
 - Fake Bot API integrations: mock queue executable and real Codex TUI with a
   local provider, idle/busy delivery, and handoff in both directions.
-- Requires a local daemon and binding after restart. No Codex permission relay
-  or `fleet cm` integration. See `codex/README.md`.
+- Requires a local daemon and binding after restart. No Codex permission relay. See `codex/README.md`.
 
 - Codex retry, `dead/` quarantine, immutable binding and receipt details: `codex/README.md`.
 
